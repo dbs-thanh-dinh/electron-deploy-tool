@@ -14,6 +14,7 @@ type UpdateDownloadStartedI = import('../main/interface').UpdateDownloadStartedI
 type UpdateDownloadProgressI = import('../main/interface').UpdateDownloadProgressI;
 type UpdateDownloadedI = import('../main/interface').UpdateDownloadedI;
 type UpdateErrorI = import('../main/interface').UpdateErrorI;
+type UpdateCheckResultI = import('../main/interface').UpdateCheckResultI;
 
 // load-config resolves this instead of a config when reading/parsing scripts.json fails
 interface ConfigErrorI {
@@ -34,6 +35,8 @@ interface Window {
     // Update operations
     onUpdateAvailable: (callback: (data: UpdateInfoI) => void) => void;
     startUpdateDownload: () => Promise<void>;
+    // Manual check from the About section; resolves with the outcome for this window only
+    checkForUpdates: () => Promise<UpdateCheckResultI>;
     // Resolves false when the URL is not a release page of this repository
     openReleasePage: (url: string) => Promise<boolean>;
     onUpdateDownloadStarted: (callback: (data: UpdateDownloadStartedI) => void) => void;

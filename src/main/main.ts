@@ -126,6 +126,9 @@ function initAutoUpdate() {
   // Renderer asks to download the version announced by update-available
   ipcMain.handle('start-update-download', () => updateController.startDownload());
 
+  // Manual check from the About section; the result is returned to the caller only
+  ipcMain.handle('check-for-updates', () => updateController.checkManually());
+
   // Opens the release page so the user can install manually; only this repository's release pages are allowed
   ipcMain.handle('open-release-page', async (_event, url: unknown) => {
     const githubConfig = getGitHubConfig();

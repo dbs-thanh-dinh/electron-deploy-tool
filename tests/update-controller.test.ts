@@ -181,3 +181,92 @@ describe('checkForUpdates', () => {
     expect(sink.broadcast).not.toHaveBeenCalled();
   });
 });
+
+describe('checkManually', () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it('reports an available version and remembers it for the download', async () => {
+    updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: { version: '1.4.0-beta.2' } });
+
+    const result = await controller.checkManually();
+    controller.startDownload();
+
+    expect(result).toEqual({ status: 'available', version: '1.4.0-beta.2' });
+    expect(sink.broadcast).toHaveBeenCalledWith('update-download-started', { version: '1.4.0-beta.2' });
+  });
+
+  it('reports not-available when the installed version is the latest', async () => {
+    updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false, updateInfo: { version: '1.4.0-beta.1' } });
+
+    expect(await controller.checkManually()).toEqual({ status: 'not-available' });
+  });
+
+  it('reports disabled when electron-updater is inactive (null result)', async () => {
+    updater.checkForUpdates.mockResolvedValue(null);
+
+    expect(await controller.checkManually()).toEqual({ status: 'disabled' });
+  });
+
+  it('returns a classified error and allows a retry after a failed check', async () => {
+    updater.checkForUpdates
+      .mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND github.com'))
+      .mockResolvedValueOnce({ isUpdateAvailable: false, updateInfo: { version: '1.4.0-beta.1' } });
+
+    const first = await controller.checkManually();
+    const second = await controller.checkManually();
+
+    expect(first.status).toBe('error');
+    expect(first.error).toEqual(expect.objectContaining({ kind: 'network', detail: 'getaddrinfo ENOTFOUND github.com' }));
+    expect(sink.logError).toHaveBeenCalledWith('Manual update check failed', expect.any(Error));
+    expect(second).toEqual({ status: 'not-available' });
+  });
+
+  it('reports busy while another manual check is pending, and does not call the updater again', async () => {
+    const pending = deferred<{ isUpdateAvailable: boolean; updateInfo: { version: string } }>();
+    updater.checkForUpdates.mockReturnValueOnce(pending.promise);
+
+    const first = controller.checkManually();
+    const second = await controller.checkManually();
+    pending.resolve({ isUpdateAvailable: false, updateInfo: { version: '1.4.0-beta.1' } });
+
+    expect(second).toEqual({ status: 'busy' });
+    expect(await first).toEqual({ status: 'not-available' });
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after the timeout so the button cannot stay disabled', async () => {
+    const slow = new UpdateController(updater as IUpdaterPort, sink as IUpdateSinkPort, { manualCheckTimeoutMs: 10 });
+    updater.checkForUpdates.mockReturnValue(new Promise(() => undefined));
+
+    const result = await slow.checkManually();
+
+    expect(result.status).toBe('error');
+    expect(result.error).toEqual(expect.objectContaining({ kind: 'unknown', message: 'Kiểm tra cập nhật quá thời gian. Vui lòng thử lại.' }));
+  });
+
+  it('returns downloading or downloaded without calling the updater', async () => {
+    controller.setAvailableVersion('1.4.0-beta.2');
+    controller.startDownload();
+    expect(await controller.checkManually()).toEqual({ status: 'downloading' });
+
+    controller.onDownloaded('1.4.0-beta.2');
+    expect(await controller.checkManually()).toEqual({ status: 'downloaded', version: '1.4.0-beta.2' });
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it('does not broadcast an error to the modal; the error is only returned to the caller', async () => {
+    updater.checkForUpdates.mockImplementation(async () => {
+      controller.onError(new Error('ECONNRESET'));
+      throw new Error('ECONNRESET');
+    });
+
+    const result = await controller.checkManually();
+
+    expect(result.status).toBe('error');
+    expect(sink.broadcast).not.toHaveBeenCalled();
+  });
+});

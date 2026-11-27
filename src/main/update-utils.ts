@@ -84,3 +84,15 @@ export function isReleasePageUrl(url: unknown, owner: string, repo: string): url
   // Reject whitespace and control characters (code points below 0x20 and DEL)
   return ![...url].some((ch) => /\s/.test(ch) || ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
 }
+
+/**
+ * Rejects with `message` if `promise` does not settle within `ms`. The underlying work is not cancelled,
+ * so a late result is simply ignored.
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}

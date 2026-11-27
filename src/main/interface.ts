@@ -44,3 +44,10 @@ export interface UpdateErrorI {
   // Raw error text, shown as technical detail
   detail: string;
 }
+// Result of a manual "check for updates" request
+export type UpdateCheckStatus = 'available' | 'not-available' | 'busy' | 'downloading' | 'downloaded' | 'disabled' | 'error';
+export interface UpdateCheckResultI {
+  status: UpdateCheckStatus;
+  version?: string;
+  error?: UpdateErrorI;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildUpdateProgressPayload, classifyUpdateError, isReleasePageUrl, toTaskbarProgress, toUpdateErrorMessage } from '../src/main/update-utils';
+import { buildUpdateProgressPayload, classifyUpdateError, isReleasePageUrl, toTaskbarProgress, toUpdateErrorMessage, withTimeout } from '../src/main/update-utils';
 
 const MB = 1024 * 1024;
 
@@ -126,5 +126,19 @@ describe('isReleasePageUrl', () => {
     expect(isReleasePageUrl(`https://github.com/${owner}/${repo}/releases/tag/v1 evil`, owner, repo)).toBe(false);
     expect(isReleasePageUrl(`https://github.com/${owner}/${repo}/releases/tag/v1\n`, owner, repo)).toBe(false);
     expect(isReleasePageUrl(`https://github.com/${owner}/${repo}/releases/tag/v1\x00`, owner, repo)).toBe(false);
+  });
+});
+
+describe('withTimeout', () => {
+  it('resolves with the value when the promise settles in time', async () => {
+    await expect(withTimeout(Promise.resolve(42), 1000, 'late')).resolves.toBe(42);
+  });
+
+  it('rejects with the given message when the promise does not settle in time', async () => {
+    await expect(withTimeout(new Promise(() => undefined), 5, 'quá thời gian')).rejects.toThrow('quá thời gian');
+  });
+
+  it('keeps the original rejection when the promise fails before the timeout', async () => {
+    await expect(withTimeout(Promise.reject(new Error('boom')), 1000, 'late')).rejects.toThrow('boom');
   });
 });

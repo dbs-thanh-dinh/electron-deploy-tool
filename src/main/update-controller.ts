@@ -1,10 +1,16 @@
-// State machine for the in-app update download. Must not import electron so it stays unit-testable.
-import type { UpdateDownloadProgressI } from './interface';
-import { buildUpdateProgressPayload, classifyUpdateError, toTaskbarProgress } from './update-utils';
+// State machine for the in-app update download and manual update checks. Must not import electron so it stays unit-testable.
+import type { UpdateCheckResultI, UpdateDownloadProgressI } from './interface';
+import { buildUpdateProgressPayload, classifyUpdateError, toTaskbarProgress, withTimeout } from './update-utils';
+
+/** Result of electron-updater's checkForUpdates(); null when the updater is inactive (unpackaged app without dev config). */
+export interface IUpdateCheckInfoPort {
+  isUpdateAvailable: boolean;
+  updateInfo: { version: string };
+}
 
 /** The part of electron-updater's autoUpdater this controller uses. */
 export interface IUpdaterPort {
-  checkForUpdates: () => Promise<unknown>;
+  checkForUpdates: () => Promise<IUpdateCheckInfoPort | null>;
   downloadUpdate: () => Promise<unknown>;
 }
 
@@ -16,15 +22,28 @@ export interface IUpdateSinkPort {
   logError: (message: string, error: unknown) => void;
 }
 
+export interface IUpdateControllerOptionsPort {
+  // Longest a manual check may take before the button is re-enabled with an error
+  manualCheckTimeoutMs?: number;
+}
+
+const DEFAULT_MANUAL_CHECK_TIMEOUT_MS = 60_000;
+
 export class UpdateController {
   private availableVersion = '';
+  private downloadedVersion = '';
   private downloading = false;
   private downloaded = false;
+  private manualCheckInProgress = false;
+  private readonly manualCheckTimeoutMs: number;
 
   constructor(
     private readonly updater: IUpdaterPort,
-    private readonly sink: IUpdateSinkPort
-  ) {}
+    private readonly sink: IUpdateSinkPort,
+    options: IUpdateControllerOptionsPort = {}
+  ) {
+    this.manualCheckTimeoutMs = options.manualCheckTimeoutMs ?? DEFAULT_MANUAL_CHECK_TIMEOUT_MS;
+  }
 
   /** Records the version announced by update-available. The popup itself is broadcast by the caller. */
   setAvailableVersion(version: string): void {
@@ -40,6 +59,34 @@ export class UpdateController {
     this.updater.checkForUpdates().catch((error: unknown) => {
       this.sink.logError('Update check failed', error);
     });
+  }
+
+  /**
+   * Manual check requested from the About section. Returns the outcome to the caller instead of broadcasting,
+   * so only the window that asked shows the result. The state is checked on entry only.
+   */
+  async checkManually(): Promise<UpdateCheckResultI> {
+    if (this.downloading) return { status: 'downloading' };
+    if (this.downloaded) return { status: 'downloaded', version: this.downloadedVersion };
+    if (this.manualCheckInProgress) return { status: 'busy' };
+
+    this.manualCheckInProgress = true;
+    try {
+      const result = await withTimeout(
+        this.updater.checkForUpdates(),
+        this.manualCheckTimeoutMs,
+        'Kiểm tra cập nhật quá thời gian. Vui lòng thử lại.'
+      );
+      if (result == null) return { status: 'disabled' };
+      if (!result.isUpdateAvailable) return { status: 'not-available' };
+      this.setAvailableVersion(result.updateInfo.version);
+      return { status: 'available', version: result.updateInfo.version };
+    } catch (error: unknown) {
+      this.sink.logError('Manual update check failed', error);
+      return { status: 'error', error: classifyUpdateError(error) };
+    } finally {
+      this.manualCheckInProgress = false;
+    }
   }
 
   /** Called when the user clicks "Tải xuống ngay". Ignored if there is nothing to download or a download is active. */
@@ -63,6 +110,7 @@ export class UpdateController {
   onDownloaded(version: string): void {
     this.downloading = false;
     this.downloaded = true;
+    this.downloadedVersion = version;
     this.sink.setTaskbarProgress(-1);
     this.sink.logInfo(`Update ${version} downloaded, it will be installed when the app quits`);
     this.sink.broadcast('update-downloaded', { version });

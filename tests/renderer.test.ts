@@ -164,6 +164,7 @@ async function createEnv(): Promise<EnvI> {
     onUpdateAvailable: vi.fn(),
     startUpdateDownload: vi.fn(),
     openReleasePage: vi.fn().mockResolvedValue(true),
+    checkForUpdates: vi.fn().mockResolvedValue({ status: 'not-available' }),
     onUpdateDownloadStarted: vi.fn(),
     onUpdateDownloadProgress: vi.fn(),
     onUpdateDownloaded: vi.fn(),
@@ -1572,6 +1573,73 @@ describe('update download modal', () => {
 
     expect(byId(env, 'updateErrorGuide').textContent).toContain('Thử lại khi có mạng');
     expect(byId(env, 'updateErrorDetail').style.display).toBe('none');
+  });
+
+  it('manual check: says so when the app is up to date, and disables the button while waiting', async () => {
+    const env = await createEnv();
+    await env.init();
+    let resolveCheck!: (value: { status: string }) => void;
+    env.api.checkForUpdates.mockReturnValueOnce(new Promise((resolve) => (resolveCheck = resolve)));
+    const button = byId<HTMLButtonElement>(env, 'checkUpdateBtn');
+
+    button.click();
+    expect(button.disabled).toBe(true);
+    resolveCheck({ status: 'not-available' });
+    await flush();
+
+    expect(env.api.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(false);
+    expect(lastToast(env)!.className).toBe('toast toast-success');
+    expect(lastToast(env)!.querySelector('.toast-message')!.textContent).toBe('Bạn đang dùng bản mới nhất.');
+  });
+
+  it('manual check: each non-error outcome gets its own toast', async () => {
+    const env = await createEnv();
+    await env.init();
+    const button = byId<HTMLButtonElement>(env, 'checkUpdateBtn');
+    const cases: Array<[unknown, string]> = [
+      [{ status: 'busy' }, 'Đang kiểm tra cập nhật, vui lòng đợi.'],
+      [{ status: 'disabled' }, 'Chỉ kiểm tra cập nhật khi chạy bản đã đóng gói.'],
+      [{ status: 'downloaded', version: '1.4.0-beta.2' }, 'Bản v1.4.0-beta.2 đã tải xong, sẽ cài khi đóng ứng dụng.']
+    ];
+
+    for (const [result, text] of cases) {
+      env.api.checkForUpdates.mockResolvedValueOnce(result);
+      button.click();
+      await flush();
+      expect(lastToast(env)!.querySelector('.toast-message')!.textContent).toBe(text);
+    }
+  });
+
+  it('manual check error: shows the error modal with a retry hint and no release button', async () => {
+    const env = await createEnv();
+    await env.init();
+    env.api.checkForUpdates.mockResolvedValueOnce({
+      status: 'error',
+      error: { kind: 'network', message: 'Không kết nối được tới GitHub.', detail: 'ENOTFOUND' }
+    });
+
+    byId<HTMLButtonElement>(env, 'checkUpdateBtn').click();
+    await flush();
+
+    expect(byId(env, 'updateErrorModal').style.display).toBe('flex');
+    expect(byId(env, 'updateErrorMessage').textContent).toBe('Không kết nối được tới GitHub.');
+    expect(byId(env, 'updateErrorGuide').textContent).toBe('Vui lòng thử lại sau.');
+    expect(byId(env, 'openReleasePageFromErrorBtn').style.display).toBe('none');
+    expect(byId<HTMLButtonElement>(env, 'checkUpdateBtn').disabled).toBe(false);
+  });
+
+  it('download error after a manual error shows the release button again', async () => {
+    const env = await createEnv();
+    await env.init();
+    env.api.checkForUpdates.mockResolvedValueOnce({ status: 'error', error: { kind: 'unknown', message: 'x', detail: '' } });
+    byId<HTMLButtonElement>(env, 'checkUpdateBtn').click();
+    await flush();
+
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { kind: string; message: string; detail: string }) => void;
+    onError({ kind: 'download', message: 'Không tìm thấy file', detail: '' });
+
+    expect(byId(env, 'openReleasePageFromErrorBtn').style.display).toBe('');
   });
 
   it('opens the release page of the version shown in the popup from the error and success modals', async () => {

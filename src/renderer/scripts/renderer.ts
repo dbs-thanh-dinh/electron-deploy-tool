@@ -1356,6 +1356,7 @@ function initUpdateDownloadHandlers(getReleaseUrl: () => string) {
   const updateErrorModal = document.getElementById('updateErrorModal') as HTMLDivElement;
   const openReleasePageFromSuccessBtn = document.getElementById('openReleasePageFromSuccessBtn') as HTMLButtonElement;
   const openReleasePageFromErrorBtn = document.getElementById('openReleasePageFromErrorBtn') as HTMLButtonElement;
+  const checkUpdateBtn = document.getElementById('checkUpdateBtn') as HTMLButtonElement;
   const closeSuccessBtn = document.getElementById('closeSuccessBtn') as HTMLButtonElement;
   const closeErrorBtn = document.getElementById('closeErrorBtn') as HTMLButtonElement;
 
@@ -1404,7 +1405,8 @@ function initUpdateDownloadHandlers(getReleaseUrl: () => string) {
     successVersion.textContent = `Phiên bản v${data.version} đã sẵn sàng để cài đặt. Ứng dụng sẽ tự động cài đặt khi bạn đóng.`;
   });
 
-  window.api.onUpdateError((data) => {
+  // A manual check has no downloaded file to install from, so it gets a retry hint and no release button
+  function showUpdateError(data: UpdateErrorI, manualCheck: boolean) {
     updateModal.style.display = 'none';
     updateErrorModal.style.display = 'flex';
 
@@ -1412,11 +1414,54 @@ function initUpdateDownloadHandlers(getReleaseUrl: () => string) {
     errorMessage.textContent = data.message || 'Đã xảy ra lỗi không xác định khi tải xuống cập nhật.';
 
     const errorGuide = document.getElementById('updateErrorGuide') as HTMLParagraphElement;
-    errorGuide.textContent = updateErrorGuideText(data.kind);
+    errorGuide.textContent = manualCheck ? 'Vui lòng thử lại sau.' : updateErrorGuideText(data.kind);
+    openReleasePageFromErrorBtn.style.display = manualCheck ? 'none' : '';
 
     const errorDetail = document.getElementById('updateErrorDetail') as HTMLParagraphElement;
     errorDetail.textContent = data.detail ? `Chi tiết kỹ thuật: ${data.detail}` : '';
     errorDetail.style.display = data.detail ? 'block' : 'none';
+  }
+
+  window.api.onUpdateError((data) => showUpdateError(data, false));
+
+  // Manual check from About. The button is disabled while the request is pending; the main process always
+  // answers (including on timeout), so it cannot stay disabled.
+  async function runManualUpdateCheck() {
+    checkUpdateBtn.disabled = true;
+    try {
+      const result = await window.api.checkForUpdates();
+      switch (result.status) {
+        case 'available':
+          showToast(`Đã tìm thấy phiên bản mới v${result.version}.`, 'info');
+          break;
+        case 'not-available':
+          showToast('Bạn đang dùng bản mới nhất.', 'success');
+          break;
+        case 'busy':
+          showToast('Đang kiểm tra cập nhật, vui lòng đợi.', 'info');
+          break;
+        case 'downloading':
+          showToast('Đang tải bản cập nhật, vui lòng đợi.', 'info');
+          break;
+        case 'downloaded':
+          showToast(`Bản v${result.version} đã tải xong, sẽ cài khi đóng ứng dụng.`, 'success');
+          break;
+        case 'disabled':
+          showToast('Chỉ kiểm tra cập nhật khi chạy bản đã đóng gói.', 'warning');
+          break;
+        case 'error':
+          if (result.error) showUpdateError(result.error, true);
+          break;
+      }
+    } catch (err: unknown) {
+      showToast(`Không kiểm tra được cập nhật: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      checkUpdateBtn.disabled = false;
+    }
+  }
+
+  checkUpdateBtn.addEventListener('click', () => {
+    void runManualUpdateCheck();
   });
 
   closeSuccessBtn.addEventListener('click', () => {
