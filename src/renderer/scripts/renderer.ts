@@ -1267,14 +1267,26 @@ function initAutoUpdateHandlers() {
   const remindLaterBtn = document.getElementById('remindLaterBtn') as HTMLButtonElement;
   const viewReleaseNotesBtn = document.getElementById('viewReleaseNotesBtn') as HTMLButtonElement;
   const closeUpdatePopupBtn = document.getElementById('closeUpdatePopupBtn') as HTMLButtonElement;
+  const downloadNowBtn = document.getElementById('downloadNowBtn') as HTMLButtonElement;
+  // Release page of the version shown in the popup, used by the manual-install buttons
+  let latestReleaseUrl = '';
+
+  initUpdateDownloadHandlers(() => latestReleaseUrl);
 
   // Listen for update available event from main process
   window.api.onUpdateAvailable?.((data) => {
     showUpdateAvailablePopup(data);
   });
 
+  // Download the update in-app; progress is reported through the update-download-* events
+  downloadNowBtn.addEventListener('click', () => {
+    updateAvailablePopup.style.display = 'none';
+    window.api.startUpdateDownload();
+  });
+
   function showUpdateAvailablePopup(info: UpdateInfoI) {
     updateAvailablePopup.style.display = 'flex';
+    latestReleaseUrl = info.githubReleaseUrl || '';
     
     // Update version info
     const latestVersionText = document.getElementById('latestVersionText') as HTMLElement;
@@ -1321,5 +1333,150 @@ function initAutoUpdateHandlers() {
   // Close button
   closeUpdatePopupBtn.addEventListener('click', () => {
     updateAvailablePopup.style.display = 'none';
+  });
+}
+// ===== UPDATE DOWNLOAD PROGRESS =====
+// Hint shown in the error modal, by what kind of failure happened
+function updateErrorGuideText(kind: UpdateErrorI['kind']): string {
+  switch (kind) {
+    case 'signature':
+      return 'Bản này chưa được ký số nên không tự cài đặt được. Bấm nút bên dưới để mở trang phát hành, tải file Deploy-Tool-Setup-<phiên bản>.exe (không dùng file .msi) và chạy file đó để cài đè. Cấu hình của ứng dụng được giữ nguyên.';
+    case 'network':
+      return 'Thử lại khi có mạng, hoặc tải file cài đặt thủ công từ trang phát hành.';
+    case 'download':
+    case 'unknown':
+    default:
+      return 'Bạn có thể tải file cài đặt thủ công từ trang phát hành.';
+  }
+}
+
+function initUpdateDownloadHandlers(getReleaseUrl: () => string) {
+  const updateModal = document.getElementById('updateModal') as HTMLDivElement;
+  const updateSuccessModal = document.getElementById('updateSuccessModal') as HTMLDivElement;
+  const updateErrorModal = document.getElementById('updateErrorModal') as HTMLDivElement;
+  const openReleasePageFromSuccessBtn = document.getElementById('openReleasePageFromSuccessBtn') as HTMLButtonElement;
+  const openReleasePageFromErrorBtn = document.getElementById('openReleasePageFromErrorBtn') as HTMLButtonElement;
+  const checkUpdateBtn = document.getElementById('checkUpdateBtn') as HTMLButtonElement;
+  const closeSuccessBtn = document.getElementById('closeSuccessBtn') as HTMLButtonElement;
+  const closeErrorBtn = document.getElementById('closeErrorBtn') as HTMLButtonElement;
+
+  window.api.onUpdateDownloadStarted((data) => {
+    updateModal.style.display = 'flex';
+    updateSuccessModal.style.display = 'none';
+    updateErrorModal.style.display = 'none';
+
+    const versionInfo = document.getElementById('updateVersionInfo') as HTMLParagraphElement;
+    const versionValue = document.createElement('strong');
+    versionValue.textContent = `v${data.version}`;
+    versionInfo.textContent = 'Phiên bản: ';
+    versionInfo.appendChild(versionValue);
+
+    // Reset every figure so a retry after an error does not show the previous attempt's numbers
+    const progressBar = document.getElementById('updateProgressBar') as HTMLDivElement;
+    progressBar.style.width = '0%';
+    progressBar.textContent = '0%';
+    (document.getElementById('updatePercentText') as HTMLDivElement).textContent = '0%';
+    (document.getElementById('updateDownloadedSize') as HTMLDivElement).textContent = '0 MB';
+    (document.getElementById('updateTotalSize') as HTMLDivElement).textContent = '0 MB';
+    (document.getElementById('updateSpeed') as HTMLDivElement).textContent = '0 MB/s';
+  });
+
+  window.api.onUpdateDownloadProgress((data) => {
+    const progressBar = document.getElementById('updateProgressBar') as HTMLDivElement;
+    const percentText = document.getElementById('updatePercentText') as HTMLDivElement;
+    const downloadedSize = document.getElementById('updateDownloadedSize') as HTMLDivElement;
+    const totalSize = document.getElementById('updateTotalSize') as HTMLDivElement;
+    const speed = document.getElementById('updateSpeed') as HTMLDivElement;
+
+    progressBar.style.width = data.percent + '%';
+    progressBar.textContent = data.percent.toFixed(1) + '%';
+
+    percentText.textContent = data.percent.toFixed(1) + '%';
+    downloadedSize.textContent = data.downloadedMB.toFixed(2) + ' MB';
+    totalSize.textContent = data.totalMB.toFixed(2) + ' MB';
+    speed.textContent = data.speedMBps.toFixed(2) + ' MB/s';
+  });
+
+  window.api.onUpdateDownloaded((data) => {
+    updateModal.style.display = 'none';
+    updateSuccessModal.style.display = 'flex';
+
+    const successVersion = document.getElementById('updateSuccessVersion') as HTMLParagraphElement;
+    successVersion.textContent = `Phiên bản v${data.version} đã sẵn sàng để cài đặt. Ứng dụng sẽ tự động cài đặt khi bạn đóng.`;
+  });
+
+  // A manual check has no downloaded file to install from, so it gets a retry hint and no release button
+  function showUpdateError(data: UpdateErrorI, manualCheck: boolean) {
+    updateModal.style.display = 'none';
+    updateErrorModal.style.display = 'flex';
+
+    const errorMessage = document.getElementById('updateErrorMessage') as HTMLParagraphElement;
+    errorMessage.textContent = data.message || 'Đã xảy ra lỗi không xác định khi tải xuống cập nhật.';
+
+    const errorGuide = document.getElementById('updateErrorGuide') as HTMLParagraphElement;
+    errorGuide.textContent = manualCheck ? 'Vui lòng thử lại sau.' : updateErrorGuideText(data.kind);
+    openReleasePageFromErrorBtn.style.display = manualCheck ? 'none' : '';
+
+    const errorDetail = document.getElementById('updateErrorDetail') as HTMLParagraphElement;
+    errorDetail.textContent = data.detail ? `Chi tiết kỹ thuật: ${data.detail}` : '';
+    errorDetail.style.display = data.detail ? 'block' : 'none';
+  }
+
+  window.api.onUpdateError((data) => showUpdateError(data, false));
+
+  // Manual check from About. The button is disabled while the request is pending; the main process always
+  // answers (including on timeout), so it cannot stay disabled.
+  async function runManualUpdateCheck() {
+    checkUpdateBtn.disabled = true;
+    try {
+      const result = await window.api.checkForUpdates();
+      switch (result.status) {
+        case 'available':
+          showToast(`Đã tìm thấy phiên bản mới v${result.version}.`, 'info');
+          break;
+        case 'not-available':
+          showToast('Bạn đang dùng bản mới nhất.', 'success');
+          break;
+        case 'busy':
+          showToast('Đang kiểm tra cập nhật, vui lòng đợi.', 'info');
+          break;
+        case 'downloading':
+          showToast('Đang tải bản cập nhật, vui lòng đợi.', 'info');
+          break;
+        case 'downloaded':
+          showToast(`Bản v${result.version} đã tải xong, sẽ cài khi đóng ứng dụng.`, 'success');
+          break;
+        case 'disabled':
+          showToast('Chỉ kiểm tra cập nhật khi chạy bản đã đóng gói.', 'warning');
+          break;
+        case 'error':
+          if (result.error) showUpdateError(result.error, true);
+          break;
+      }
+    } catch (err: unknown) {
+      showToast(`Không kiểm tra được cập nhật: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      checkUpdateBtn.disabled = false;
+    }
+  }
+
+  checkUpdateBtn.addEventListener('click', () => {
+    void runManualUpdateCheck();
+  });
+
+  closeSuccessBtn.addEventListener('click', () => {
+    updateSuccessModal.style.display = 'none';
+  });
+
+  closeErrorBtn.addEventListener('click', () => {
+    updateErrorModal.style.display = 'none';
+  });
+
+  // Manual install: open the release page; the main process rejects any URL that is not this repository's release page
+  openReleasePageFromErrorBtn.addEventListener('click', () => {
+    void window.api.openReleasePage(getReleaseUrl());
+  });
+  openReleasePageFromSuccessBtn.addEventListener('click', () => {
+    void window.api.openReleasePage(getReleaseUrl());
   });
 }

@@ -14,6 +14,7 @@
     <aside class="sidebar">
       <div class="sidebar-header">
         <h1>Deploy Tool</h1>
+        <p class="sidebar-meta">v<span class="app-version">...</span> · Thanhdc</p>
       </div>
       <nav class="sidebar-nav">
         <a href="#" class="nav-item active" data-page="deploy">
@@ -306,6 +307,7 @@
             <p><strong>Deploy Tool</strong> v<span class="app-version">...</span></p>
             <p>Created by Thanhdc</p>
             <p>Electron-based Git deployment automation tool</p>
+            <button id="checkUpdateBtn" class="btn btn-secondary">Kiểm tra cập nhật</button>
           </div>
 
           <div class="setting-item">
@@ -386,14 +388,14 @@
       </div>
       
       <div class="update-notification-actions">
-        <!-- <button id="downloadNowBtn" class="btn-update btn-primary-update">
+        <button id="downloadNowBtn" class="btn-update btn-primary-update">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
           Tải xuống ngay
-        </button> -->
+        </button>
         <button id="remindLaterBtn" class="btn-update btn-secondary-update">
           <span>Để sau</span>
         </button>
@@ -408,6 +410,71 @@
 
 
   <!-- TypeScript compiled to JavaScript -->
+  <div id="updateModal" class="update-modal" style="display: none;">
+    <div class="update-modal-content">
+      <div class="update-modal-header">
+        <h3>
+          <span class="update-spinner"></span>
+          Downloading update...
+        </h3>
+      </div>
+      
+      <div class="update-modal-body">
+        <p id="updateVersionInfo" class="update-version">Version: <strong>-</strong></p>
+        
+        <div class="update-progress-container">
+          <div id="updateProgressBar" class="update-progress-bar">0%</div>
+        </div>
+
+        <div class="update-stats-grid">
+          <div class="update-stat-card">
+            <div class="update-stat-label">Downloaded</div>
+            <div class="update-stat-value" id="updateDownloadedSize">0 MB</div>
+          </div>
+          <div class="update-stat-card">
+            <div class="update-stat-label">Total Size</div>
+            <div class="update-stat-value" id="updateTotalSize">0 MB</div>
+          </div>
+          <div class="update-stat-card">
+            <div class="update-stat-label">Speed</div>
+            <div class="update-stat-value" id="updateSpeed">0 MB/s</div>
+          </div>
+          <div class="update-stat-card">
+            <div class="update-stat-label">Progress</div>
+            <div class="update-stat-value" id="updatePercentText">0%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Success Modal -->
+  <div id="updateSuccessModal" class="update-modal" style="display: none;">
+    <div class="update-modal-content">
+      <div class="update-success-message">
+        <h3>✅ Download Complete!</h3>
+        <p id="updateSuccessVersion">The new version is ready to install.</p>
+        <p class="update-manual-hint">Nếu ứng dụng không tự cài đặt được khi đóng, bạn có thể tải và cài thủ công từ trang phát hành.</p>
+        <button id="openReleasePageFromSuccessBtn" class="btn btn-secondary">Mở trang tải về</button>
+        <button id="closeSuccessBtn" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Error Modal -->
+  <div id="updateErrorModal" class="update-modal" style="display: none;">
+    <div class="update-modal-content">
+      <div class="update-error-message">
+        <h3>❌ Update Error</h3>
+        <p id="updateErrorMessage">An error occurred while downloading the update.</p>
+        <p id="updateErrorGuide" class="update-manual-hint"></p>
+        <p id="updateErrorDetail" class="update-error-detail"></p>
+        <button id="openReleasePageFromErrorBtn" class="btn btn-secondary">Mở trang tải về</button>
+        <button id="closeErrorBtn" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
   <script src="../../dist/renderer/scripts/renderer.js"></script>
   <script src="../../dist/renderer/scripts/holiday-theme-manager.js"></script>
 </body>

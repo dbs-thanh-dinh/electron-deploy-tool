@@ -1,12 +1,16 @@
-import { app, BrowserWindow, ipcMain, Menu, Notification } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, Notification, shell } from 'electron';
 import { WindowManager } from './window-manager';
 import { registerIpcHandlers } from './ipc-handlers';
 import path from 'node:path';
 import fs from 'node:fs';
 import { autoUpdater } from 'electron-updater';
+import log from 'electron-log/main';
+import { UpdateController } from './update-controller';
+import { isReleasePageUrl } from './update-utils';
 
 let windowManager: WindowManager;
 let updateCheckTimer: NodeJS.Timeout | undefined;
+let updateController: UpdateController;
 
 function createMenu() {
   const template: Electron.MenuItemConstructorOptions[] = [
@@ -74,14 +78,33 @@ function getGitHubConfig(): { owner: string; repo: string } | null {
   return null;
 }
 
+function setTaskbarProgress(value: number) {
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed()) {
+      win.setProgressBar(value);
+    }
+  });
+}
+
 function initAutoUpdate() {
   const githubConfig = getGitHubConfig();
+  // Updater activity is written to the electron-log file (see the log location in README)
+  autoUpdater.logger = log;
   autoUpdater.autoDownload = false;
   // Only needed to test updates from an unpackaged dev run
   autoUpdater.forceDevUpdateConfig = !app.isPackaged;
   autoUpdater.allowPrerelease = true;
 
+  updateController = new UpdateController(autoUpdater, {
+    broadcast: (channel, payload) => windowManager.broadcast(channel, payload),
+    setTaskbarProgress,
+    logInfo: (message) => log.info(message),
+    logError: (message, error) => log.error(message, error)
+  });
+
   autoUpdater.on("update-available", (info) => {
+    updateController.setAvailableVersion(info.version);
+
     // Construct GitHub release URL
     let githubReleaseUrl = '';
     if (githubConfig) {
@@ -96,13 +119,37 @@ function initAutoUpdate() {
     });
   });
 
+  autoUpdater.on('download-progress', (progress) => updateController.onDownloadProgress(progress));
+  autoUpdater.on('update-downloaded', (info) => updateController.onDownloaded(info.version));
+  autoUpdater.on('error', (error) => updateController.onError(error));
+
+  // Renderer asks to download the version announced by update-available
+  ipcMain.handle('start-update-download', () => updateController.startDownload());
+
+  // Manual check from the About section; the result is returned to the caller only
+  ipcMain.handle('check-for-updates', () => updateController.checkManually());
+
+  // Opens the release page so the user can install manually; only this repository's release pages are allowed
+  ipcMain.handle('open-release-page', async (_event, url: unknown) => {
+    const githubConfig = getGitHubConfig();
+    if (!githubConfig || !isReleasePageUrl(url, githubConfig.owner, githubConfig.repo)) {
+      log.warn('Rejected open-release-page request for an unexpected URL');
+      return false;
+    }
+    try {
+      await shell.openExternal(url);
+      return true;
+    } catch (error) {
+      log.error('Failed to open release page', error);
+      return false;
+    }
+  });
+
   checkForUpdates();
 }
 
 function checkForUpdates() {
-  autoUpdater.checkForUpdates().catch((error) => {
-    console.warn('Update check failed:', error?.message ?? error);
-  });
+  updateController.checkForUpdates();
 }
 
 app.whenReady().then(() => {

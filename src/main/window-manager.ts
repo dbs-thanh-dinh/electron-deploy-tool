@@ -38,9 +38,13 @@ export class WindowManager {
   }
 
   broadcastUpdateAvailable(payload: unknown): void {
+    this.broadcast('update-available', payload);
+  }
+
+  broadcast(channel: string, payload: unknown): void {
     this.windows.forEach(win => {
       if (!win.isDestroyed()) {
-        win.webContents.send('update-available', payload);
+        win.webContents.send(channel, payload);
       }
     });
   }

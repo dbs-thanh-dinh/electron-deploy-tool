@@ -162,6 +162,13 @@ async function createEnv(): Promise<EnvI> {
     // Wired up by the DOMContentLoaded init
     getAppVersion: vi.fn().mockResolvedValue('1.0.0'),
     onUpdateAvailable: vi.fn(),
+    startUpdateDownload: vi.fn(),
+    openReleasePage: vi.fn().mockResolvedValue(true),
+    checkForUpdates: vi.fn().mockResolvedValue({ status: 'not-available' }),
+    onUpdateDownloadStarted: vi.fn(),
+    onUpdateDownloadProgress: vi.fn(),
+    onUpdateDownloaded: vi.fn(),
+    onUpdateError: vi.fn(),
     onConfigUpdated: vi.fn(),
     onDeployLog: vi.fn(),
     onDeploymentStatusChanged: vi.fn(),
@@ -1331,7 +1338,12 @@ describe('startup wiring and handleDeploy', () => {
     expect(env.api.onConfigUpdated).toHaveBeenCalledTimes(1);
     expect(env.api.onDeploymentStatusChanged).toHaveBeenCalledTimes(1);
     expect(Array.from(byId<HTMLSelectElement>(env, 'projectSelect').options).map((o) => o.value)).toEqual(['', 'P', 'Q']);
-    expect(env.document.querySelector('.app-version')!.textContent).toBe('1.0.0');
+    const versionEls = Array.from(env.document.querySelectorAll('.app-version'));
+    expect(versionEls.length).toBeGreaterThan(1);
+    expect(versionEls.every((el) => el.textContent === '1.0.0')).toBe(true);
+    const sidebarMeta = env.document.querySelector('.sidebar-header .sidebar-meta')!;
+    expect(sidebarMeta.textContent).toContain('1.0.0');
+    expect(sidebarMeta.textContent).toContain('Thanhdc');
   });
 
   it('streamed lines reach the log only while a deploy started from this window runs', async () => {
@@ -1471,5 +1483,181 @@ describe('theme colours', () => {
     ['--danger', '--warning', '--success', '--info'].forEach((name) => {
       expect(contrast(variable(selector, name), variable(selector, '--bg-secondary')), name).toBeGreaterThanOrEqual(4.5);
     });
+  });
+});
+
+describe('update download modal', () => {
+  it('"Tải xuống ngay" hides the popup and asks the main process to download', async () => {
+    const env = await createEnv();
+    await env.init();
+    byId(env, 'updateAvailablePopup').style.display = 'flex';
+
+    byId(env, 'downloadNowBtn').click();
+
+    expect(byId(env, 'updateAvailablePopup').style.display).toBe('none');
+    expect(env.api.startUpdateDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the version, then live progress, while downloading', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onStarted = env.api.onUpdateDownloadStarted.mock.calls[0][0] as (data: { version: string }) => void;
+    const onProgress = env.api.onUpdateDownloadProgress.mock.calls[0][0] as (data: { percent: number; downloadedMB: number; totalMB: number; speedMBps: number }) => void;
+
+    onStarted({ version: '1.4.0-beta.1' });
+    expect(byId(env, 'updateModal').style.display).toBe('flex');
+    expect(byId(env, 'updateVersionInfo').textContent).toContain('v1.4.0-beta.1');
+
+    onProgress({ percent: 42.5, downloadedMB: 10.5, totalMB: 24.7, speedMBps: 1.25 });
+    expect(byId(env, 'updateProgressBar').style.width).toBe('42.5%');
+    expect(byId(env, 'updateProgressBar').textContent).toBe('42.5%');
+    expect(byId(env, 'updateDownloadedSize').textContent).toBe('10.50 MB');
+    expect(byId(env, 'updateTotalSize').textContent).toBe('24.70 MB');
+    expect(byId(env, 'updateSpeed').textContent).toBe('1.25 MB/s');
+
+    // A retry starts from zero instead of showing the previous attempt's figures
+    onStarted({ version: '1.4.0-beta.1' });
+    expect(byId(env, 'updateProgressBar').style.width).toBe('0%');
+    expect(byId(env, 'updateDownloadedSize').textContent).toBe('0 MB');
+    expect(byId(env, 'updateSpeed').textContent).toBe('0 MB/s');
+  });
+
+  it('switches to the success modal when the download completes', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onDownloaded = env.api.onUpdateDownloaded.mock.calls[0][0] as (data: { version: string }) => void;
+    byId(env, 'updateModal').style.display = 'flex';
+
+    onDownloaded({ version: '1.4.0-beta.1' });
+
+    expect(byId(env, 'updateModal').style.display).toBe('none');
+    expect(byId(env, 'updateSuccessModal').style.display).toBe('flex');
+    expect(byId(env, 'updateSuccessVersion').textContent).toContain('v1.4.0-beta.1');
+  });
+
+  it('shows the error message, or a generic one when it is empty', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { message: string }) => void;
+    byId(env, 'updateModal').style.display = 'flex';
+
+    onError({ message: 'net::ERR_INTERNET_DISCONNECTED' });
+    expect(byId(env, 'updateModal').style.display).toBe('none');
+    expect(byId(env, 'updateErrorModal').style.display).toBe('flex');
+    expect(byId(env, 'updateErrorMessage').textContent).toBe('net::ERR_INTERNET_DISCONNECTED');
+
+    onError({ message: '' });
+    expect(byId(env, 'updateErrorMessage').textContent).toBe('Đã xảy ra lỗi không xác định khi tải xuống cập nhật.');
+  });
+
+  it('explains how to install manually for an unsigned build and shows the technical detail', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { kind: string; message: string; detail: string }) => void;
+    byId(env, 'updateModal').style.display = 'flex';
+
+    onError({ kind: 'signature', message: 'Bản cập nhật chưa được ký số', detail: 'not signed by the application owner' });
+
+    expect(byId(env, 'updateErrorModal').style.display).toBe('flex');
+    expect(byId(env, 'updateErrorGuide').textContent).toContain('cài đè');
+    expect(byId(env, 'updateErrorDetail').style.display).toBe('block');
+    expect(byId(env, 'updateErrorDetail').textContent).toBe('Chi tiết kỹ thuật: not signed by the application owner');
+  });
+
+  it('hides the technical detail when there is none', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { kind: string; message: string; detail: string }) => void;
+
+    onError({ kind: 'network', message: 'Không kết nối được tới GitHub.', detail: '' });
+
+    expect(byId(env, 'updateErrorGuide').textContent).toContain('Thử lại khi có mạng');
+    expect(byId(env, 'updateErrorDetail').style.display).toBe('none');
+  });
+
+  it('manual check: says so when the app is up to date, and disables the button while waiting', async () => {
+    const env = await createEnv();
+    await env.init();
+    let resolveCheck!: (value: { status: string }) => void;
+    env.api.checkForUpdates.mockReturnValueOnce(new Promise((resolve) => (resolveCheck = resolve)));
+    const button = byId<HTMLButtonElement>(env, 'checkUpdateBtn');
+
+    button.click();
+    expect(button.disabled).toBe(true);
+    resolveCheck({ status: 'not-available' });
+    await flush();
+
+    expect(env.api.checkForUpdates).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(false);
+    expect(lastToast(env)!.className).toBe('toast toast-success');
+    expect(lastToast(env)!.querySelector('.toast-message')!.textContent).toBe('Bạn đang dùng bản mới nhất.');
+  });
+
+  it('manual check: each non-error outcome gets its own toast', async () => {
+    const env = await createEnv();
+    await env.init();
+    const button = byId<HTMLButtonElement>(env, 'checkUpdateBtn');
+    const cases: Array<[unknown, string]> = [
+      [{ status: 'busy' }, 'Đang kiểm tra cập nhật, vui lòng đợi.'],
+      [{ status: 'disabled' }, 'Chỉ kiểm tra cập nhật khi chạy bản đã đóng gói.'],
+      [{ status: 'downloaded', version: '1.4.0-beta.2' }, 'Bản v1.4.0-beta.2 đã tải xong, sẽ cài khi đóng ứng dụng.']
+    ];
+
+    for (const [result, text] of cases) {
+      env.api.checkForUpdates.mockResolvedValueOnce(result);
+      button.click();
+      await flush();
+      expect(lastToast(env)!.querySelector('.toast-message')!.textContent).toBe(text);
+    }
+  });
+
+  it('manual check error: shows the error modal with a retry hint and no release button', async () => {
+    const env = await createEnv();
+    await env.init();
+    env.api.checkForUpdates.mockResolvedValueOnce({
+      status: 'error',
+      error: { kind: 'network', message: 'Không kết nối được tới GitHub.', detail: 'ENOTFOUND' }
+    });
+
+    byId<HTMLButtonElement>(env, 'checkUpdateBtn').click();
+    await flush();
+
+    expect(byId(env, 'updateErrorModal').style.display).toBe('flex');
+    expect(byId(env, 'updateErrorMessage').textContent).toBe('Không kết nối được tới GitHub.');
+    expect(byId(env, 'updateErrorGuide').textContent).toBe('Vui lòng thử lại sau.');
+    expect(byId(env, 'openReleasePageFromErrorBtn').style.display).toBe('none');
+    expect(byId<HTMLButtonElement>(env, 'checkUpdateBtn').disabled).toBe(false);
+  });
+
+  it('download error after a manual error shows the release button again', async () => {
+    const env = await createEnv();
+    await env.init();
+    env.api.checkForUpdates.mockResolvedValueOnce({ status: 'error', error: { kind: 'unknown', message: 'x', detail: '' } });
+    byId<HTMLButtonElement>(env, 'checkUpdateBtn').click();
+    await flush();
+
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { kind: string; message: string; detail: string }) => void;
+    onError({ kind: 'download', message: 'Không tìm thấy file', detail: '' });
+
+    expect(byId(env, 'openReleasePageFromErrorBtn').style.display).toBe('');
+  });
+
+  it('opens the release page of the version shown in the popup from the error and success modals', async () => {
+    const env = await createEnv();
+    await env.init();
+    const onAvailable = env.api.onUpdateAvailable.mock.calls[0][0] as (info: { version: string; githubReleaseUrl: string }) => void;
+    const onError = env.api.onUpdateError.mock.calls[0][0] as (data: { kind: string; message: string; detail: string }) => void;
+    const onDownloaded = env.api.onUpdateDownloaded.mock.calls[0][0] as (data: { version: string }) => void;
+    const url = 'https://github.com/dbs-thanh-dinh/electron-deploy-tool/releases/tag/v1.4.0-beta.1';
+
+    onAvailable({ version: '1.4.0-beta.1', githubReleaseUrl: url });
+    onError({ kind: 'download', message: 'Không tìm thấy file', detail: '' });
+    byId(env, 'openReleasePageFromErrorBtn').click();
+    expect(env.api.openReleasePage).toHaveBeenLastCalledWith(url);
+
+    onDownloaded({ version: '1.4.0-beta.1' });
+    byId(env, 'openReleasePageFromSuccessBtn').click();
+    expect(env.api.openReleasePage).toHaveBeenLastCalledWith(url);
+    expect(env.api.openReleasePage).toHaveBeenCalledTimes(2);
   });
 });

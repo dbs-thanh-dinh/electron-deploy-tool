@@ -1,6 +1,6 @@
 {
   "name": "deploy-tool",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Git Deploy Tool with Electron GUI",
   "main": "dist/main/main.js",
   "scripts": {
@@ -11,7 +11,7 @@
     "test": "vitest run",
     "lint": "eslint src tests",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --win msi --x64"
+    "dist": "npm run build && electron-builder --win nsis msi --x64 --publish never"
   },
   "keywords": [
     "electron",
@@ -23,7 +23,7 @@
     "email": "thanh.dinh@deltabrains.vn",
     "url": "https://github.com/dbs-thanhdc"
   },
-  "homepage": "https://github.com/dbs-thanhdc/electron-deploy-tool",
+  "homepage": "https://github.com/dbs-thanh-dinh/electron-deploy-tool",
   "license": "MIT",
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "chalk": "^4.1.2",
+    "electron-log": "^5.4.3",
     "electron-updater": "^6.6.2"
   },
   "build": {
@@ -53,7 +54,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "dbs-thanhdc",
+        "owner": "dbs-thanh-dinh",
         "repo": "electron-deploy-tool"
       }
     ],
@@ -63,16 +64,17 @@
         "nsis"
       ],
       "icon": "assets/icon.ico",
-      "publisherName": "CN=ThanhDC",
       "legalTrademarks": "Deploy Tool © ThanhDC"
     },
     "msi": {
+      "artifactName": "Deploy-Tool-${version}.${ext}",
       "oneClick": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Deploy Tool"
     },
     "nsis": {
+      "artifactName": "Deploy-Tool-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

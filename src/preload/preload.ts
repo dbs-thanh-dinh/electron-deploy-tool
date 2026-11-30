@@ -1,15 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 // `import type` is erased at compile time (preload runs sandboxed and cannot require main-process modules)
-import type { ConfigI } from '../main/interface';
+import type { ConfigI, UpdateInfoI, UpdateDownloadStartedI, UpdateDownloadProgressI, UpdateDownloadedI, UpdateErrorI, UpdateCheckResultI } from '../main/interface';
 import type { DeployOptions } from '../main/deploy-service';
 import type { DeployStepEventI } from '../main/deploy-steps';
-
-interface UpdateInfoI {
-  version?: string;
-  releaseNotes?: string;
-  releaseDate?: string;
-  githubReleaseUrl?: string;
-}
 
 interface ConfirmDialogOptionsI {
   title: string;
@@ -26,6 +19,21 @@ contextBridge.exposeInMainWorld('api', {
   // Update operations
   onUpdateAvailable: (callback: (data: UpdateInfoI) => void) => {
     ipcRenderer.on('update-available', (_event, data) => callback(data));
+  },
+  startUpdateDownload: () => ipcRenderer.invoke('start-update-download'),
+  checkForUpdates: (): Promise<UpdateCheckResultI> => ipcRenderer.invoke('check-for-updates'),
+  openReleasePage: (url: string) => ipcRenderer.invoke('open-release-page', url),
+  onUpdateDownloadStarted: (callback: (data: UpdateDownloadStartedI) => void) => {
+    ipcRenderer.on('update-download-started', (_event, data) => callback(data));
+  },
+  onUpdateDownloadProgress: (callback: (data: UpdateDownloadProgressI) => void) => {
+    ipcRenderer.on('update-download-progress', (_event, data) => callback(data));
+  },
+  onUpdateDownloaded: (callback: (data: UpdateDownloadedI) => void) => {
+    ipcRenderer.on('update-downloaded', (_event, data) => callback(data));
+  },
+  onUpdateError: (callback: (data: UpdateErrorI) => void) => {
+    ipcRenderer.on('update-error', (_event, data) => callback(data));
   },
 
   // Config operations

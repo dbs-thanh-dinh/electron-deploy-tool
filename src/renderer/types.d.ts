@@ -9,12 +9,12 @@ type DeployStepEventI = import('../main/deploy-steps').DeployStepEventI;
 // start-deploy can fail before running (e.g. duplicate deploy), in which case there are no logs
 type StartDeployResult = Omit<import('../main/deploy-service').DeployResult, 'logs'> & { logs?: string[] };
 
-interface UpdateInfoI {
-  version?: string;
-  releaseNotes?: string;
-  releaseDate?: string;
-  githubReleaseUrl?: string;
-}
+type UpdateInfoI = import('../main/interface').UpdateInfoI;
+type UpdateDownloadStartedI = import('../main/interface').UpdateDownloadStartedI;
+type UpdateDownloadProgressI = import('../main/interface').UpdateDownloadProgressI;
+type UpdateDownloadedI = import('../main/interface').UpdateDownloadedI;
+type UpdateErrorI = import('../main/interface').UpdateErrorI;
+type UpdateCheckResultI = import('../main/interface').UpdateCheckResultI;
 
 // load-config resolves this instead of a config when reading/parsing scripts.json fails
 interface ConfigErrorI {
@@ -34,6 +34,15 @@ interface Window {
 
     // Update operations
     onUpdateAvailable: (callback: (data: UpdateInfoI) => void) => void;
+    startUpdateDownload: () => Promise<void>;
+    // Manual check from the About section; resolves with the outcome for this window only
+    checkForUpdates: () => Promise<UpdateCheckResultI>;
+    // Resolves false when the URL is not a release page of this repository
+    openReleasePage: (url: string) => Promise<boolean>;
+    onUpdateDownloadStarted: (callback: (data: UpdateDownloadStartedI) => void) => void;
+    onUpdateDownloadProgress: (callback: (data: UpdateDownloadProgressI) => void) => void;
+    onUpdateDownloaded: (callback: (data: UpdateDownloadedI) => void) => void;
+    onUpdateError: (callback: (data: UpdateErrorI) => void) => void;
 
     // Config operations
     // Narrow with `'error' in result`

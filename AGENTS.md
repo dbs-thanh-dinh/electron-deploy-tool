@@ -55,7 +55,7 @@ npm install
 npm run build      # tsc + copy-static (copy html/css từ src/renderer sang dist)
 npm start          # build rồi chạy electron .
 npm run watch      # tsc --watch (HTML/CSS không được copy lại — chạy copy-static khi đổi)
-npm run dist       # build + electron-builder --win msi --x64 -> output ở release/
+npm run dist       # build + electron-builder --win nsis msi --x64 --publish never -> output ở release/ (NSIS cần cho auto-update: latest.yml; publish lên GitHub làm thủ công)
 npm run typecheck  # tsc --noEmit (src) + tsc --noEmit -p tsconfig.test.json (tests)
 npm test           # vitest run
 npm run lint       # eslint src tests (cảnh báo `no-explicit-any`/unused là warn, chỉ lỗi mới làm fail)
@@ -106,7 +106,7 @@ dist/, release/              # Output build — bị gitignore, không sửa tay
 - **Config người dùng:** `<userData>/scripts.json`. Lần đầu chưa có thì copy từ `extra/scripts.json` (fallback `configDefault`). Khi load, `load-config` điền giá trị mặc định cho các field thiếu của `ProjectI`. `save-config` validate + ghi atomic (`saveConfigToFile`, xem mục Config bên dưới) rồi chỉ khi thành công mới `broadcastConfigUpdate()` để đồng bộ các cửa sổ.
 - **Log deploy:** `<userData>/logs/deploy-YYYY-MM-DD.log`, mỗi dòng có timestamp giờ local `YYYY-MM-DD HH:mm:ss` (tên file cũng theo ngày local); đồng thời trả mảng `logs` về renderer. Khi khởi động `DeployService` xoá file `deploy-YYYY-MM-DD.log` cũ hơn 90 ngày (theo ngày trong tên file, best effort, chỉ file đúng mẫu tên).
 - **File `extra/`:** `getExtraFilePath()` đọc từ `process.resourcesPath/extra` khi đã đóng gói, từ `<cwd>/extra` khi dev.
-- **Auto-update:** `autoDownload = false`; chỉ gửi `update-available` kèm link release GitHub (đọc `owner/repo` từ `package.json > build.publish`). `forceDevUpdateConfig = !app.isPackaged` (chỉ bật khi chạy dev), `allowPrerelease = true`.
+- **Auto-update:** `autoDownload = false`; gửi `update-available` kèm link release GitHub (đọc `owner/repo` từ `package.json > build.publish`). Khi người dùng bấm "Tải xuống ngay" trong popup, renderer gọi `start-update-download`; main tải bản cập nhật và gửi `update-download-started` / `update-download-progress` / `update-downloaded` / `update-error` tới mọi cửa sổ. Tải xong thì cài khi app đóng. Log của updater ghi bằng `electron-log` vào file `main.log`. `forceDevUpdateConfig = !app.isPackaged` (chỉ bật khi chạy dev), `allowPrerelease = true`.
 - **Theme ngày lễ:** `HolidayThemeManager` đọc `holidays-config.json` (qua IPC `load-holidays-config`), hỗ trợ ngày dương (`solar`) và âm (`lunar`) định dạng `"M/D"`, cửa sổ hiệu lực `daysBefore`/`daysAfter`, mỗi holiday có `theme.backgroundImage` + `theme.animations`, cờ `enabled`.
 
 ## Mô hình dữ liệu (`ProjectI`)
@@ -147,4 +147,4 @@ Theo quy ước global của chủ dự án (ThanhDC):
 - Nhánh chính `main`; không push trực tiếp lên `main`/`master` — làm trên nhánh `feature/*`, `release/*` rồi tạo PR.
 - Commit theo Conventional Commits (`feat:`, `fix:`, `chore:`…). **Không** thêm `Co-Authored-By` hay trailer ghi công AI/“Generated with…” vào commit message và mô tả PR.
 - Trước khi tạo PR: chạy `npm run typecheck`, `npm test` và `npm run lint` (`npx tsc --noEmit` một mình không kiểm tra `tests/`), và đảm bảo mọi thay đổi logic đã có unit test bao phủ (xem mục "Unit test bắt buộc cho mọi thay đổi logic").
-- Release: bump `version` trong `package.json` (commit `chore: bump version to x.y.z`), build bằng `npm run dist`, publish lên GitHub Releases (`dbs-thanhdc/electron-deploy-tool`) để `electron-updater` phát hiện.
+- Release: bump `version` trong `package.json` (commit `chore: bump version to x.y.z`), build bằng `npm run dist`, publish lên GitHub Releases (`dbs-thanh-dinh/electron-deploy-tool`) để `electron-updater` phát hiện.
